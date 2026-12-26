@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Bookfold · Pattern maker</title>
+<style>
+*{box-sizing:border-box}body{background:#f7f5ed;color:#173f38;margin:0 auto;padding:4vw;max-width:1160px;font:16px/1.5 system-ui}
+h1,h2{font:normal 2rem Georgia;margin:.4em 0}h1{font-size:clamp(42px,6vw,72px);letter-spacing:-.05em}
+header,main,form{display:grid;gap:16px}header{grid-template-columns:1fr auto;align-items:center;border-bottom:1px solid}
+main{grid-template-columns:310px 1fr;margin:24px 0;gap:32px}
+form{grid-template-columns:1fr 1fr;align-content:start;font-size:14px}label,section{min-width:0}
+.wide{grid-column:1/-1}input,select,button{font:inherit;width:100%;padding:10px;border:1px solid #a5b4aa;background:white;color:inherit;border-radius:6px;min-width:0}
+input[type=checkbox]{width:auto}button{background:#17493f;color:white;cursor:pointer;padding:13px 20px}
+button:disabled{opacity:.5}canvas{width:100%;display:block;background:#efe9da;border-radius:6px}
+small,summary{font-weight:600}summary{cursor:pointer}#status{color:#98380c}
+table{border-collapse:collapse;width:100%;font-size:14px;font-variant-numeric:tabular-nums}td,th{text-align:left;padding:7px;border-bottom:1px solid #ccd4ca}th{background:#17493f;color:white}tbody tr:nth-child(even){background:#eeeade}
+#guide{overflow:auto}svg{display:block;margin:auto}#list{overflow:auto;max-height:550px}th{position:sticky;top:0}
+@media screen and (max-width:750px){main,header{grid-template-columns:1fr}table{min-width:570px}}
+@page{size:letter landscape;margin:12mm}
+@media print{body{color:black;background:white;padding:0;font-size:10pt}form,button,summary,header{display:none}main{display:block;margin:0}canvas{width:auto;max-width:100%;height:86mm;object-fit:contain;margin:auto}h2{font-size:18pt}#guide,#list{break-before:page;overflow:visible;max-height:none}th{position:static;background:white;color:black}td,th{padding:1mm;font-size:9pt}tr{break-inside:avoid}#guide svg{max-width:none}}
+</style>
+<header><h1>Bookfold</h1><button id="print">Print / Save PDF</button></header>
+<main>
+<form id="settings">
+<label class="wide">Artwork · PNG or JPEG<input type="file" id="file" accept="image/png,image/jpeg"></label>
+<label class="wide">Method<select id="mode"><option value="fold">Corner folds · no cuts</option><option value="cut">Embossed cut &amp; fold</option></select></label>
+<label>Pages (both sides)<input id="pages" type="number" min="10" max="4000" step="2" value="318" required></label>
+<label>Blank leaves / end<input id="margin" type="number" min="0" value="5" required></label>
+<label>Height (mm)<input id="h" type="number" min="30" max="500" step=".5" value="188" required></label>
+<label>Depth (mm)<input id="d" type="number" min="25" max="500" step=".5" value="130" required></label>
+<label class="wide">Artwork copies<select id="copies"><option value="1">One</option><option value="2">Two side by side</option></select></label>
+<label class="wide">Darkness threshold<input type="range" id="level" min="1" max="255" value="140"></label>
+<label class="wide"><input type="checkbox" id="invert"> Use light shapes on dark backgrounds</label>
+<span class="wide">Start with the sample heart or select a high-contrast silhouette. Images stay in this browser.</span>
+</form>
+<section><small id="spec"></small><h2>Front view at 180°</h2>
+<canvas id="preview" aria-label="Projected raised bands on the open book"></canvas>
+<p id="status" role="status"></p><p id="how"></p></section>
+</main>
+<details id="guide"><summary>Open the full-size fan guide</summary><h2>Leaf placement · 180°</h2>
+<p>Print landscape at 100%. Check the bar measures 100 mm. Place the spine on the center dot and the covers along the baseline. Fan the sheets along the spokes, starting on the left.</p><div id="fan"></div></details>
+<div id="list"><h2>Sheet by sheet</h2><table><thead id="head"></thead><tbody id="body"></tbody></table></div>
+<script src="pattern.js"></script>
+<script>
+const $=id=>document.getElementById(id);
+const source=document.createElement('canvas'), ctx=source.getContext('2d',{willReadFrequently:true});
+source.width=600;source.height=540;
+ctx.fill(new Path2D('M300 535 C280 510 5 317 5 164 C5 0 190 -50 300 100 C410 -50 595 0 595 164 C595 317 320 510 300 535Z'));
+let imageError='', version=0;
+function fan(count,d){
+  const radius=Math.min(d,114);
+  let lines='';
+  for(let i=1;i<=count;i++){
+    const angle=(i-.5)*180/count, bold=i%10===0;
+    lines+='<g transform="rotate('+angle+')"><path d="M0 0H-'+radius+'" stroke-width="'+(bold ? .32 : .09)+'"/>'+
+      (bold && (count<=250 || i%50===0)?'<text x="-'+(radius+4)+'" transform="rotate('+(-angle)+' -'+(radius+4)+' 0)">'+i+'</text>':'')+'</g>';
+  }
+  $('fan').innerHTML='<svg width="248mm" height="143mm" viewBox="-124 -124 248 143" style="font:3px sans-serif;text-anchor:middle"><g stroke="#244" stroke-width=".05">'+lines+
+    '<path d="M-120 0H120 M-50 8v4m0 -2h100m0 -2v4" stroke-width=".4"/></g><circle r="1"/><text y="16">100 mm</text></svg>';
+}
+function render(){
+  $('print').disabled=true;
+  for(const id of ['spec','body','head','fan','how','status']) $(id).replaceChildren();
+  const c=$('preview'); c.width=1200;
+  try{
+    if(imageError) throw Error(imageError);
+    if(!$('settings').checkValidity()) throw Error('Use an even page count, whole leaves and half-millimetre dimensions within the indicated limits.');
+    const [pages,h,d,margin,copies,level]=['pages','h','d','margin','copies','level'].map(id=>Number($(id).value));
+    const mode=$('mode').value, fold=mode==='fold', invert=$('invert').checked;
+    const w=source.width, pixels=ctx.getImageData(0,0,w,source.height).data;
+    function dark(x,y){
+      const i=4*(w*y+x),a=pixels[i+3]/255;
+      const l=.299*pixels[i]+.587*pixels[i+1]+.114*pixels[i+2];
+      return (invert?255-l:l)*a+255*(1-a)<level;
+    }
+    let left=w,right=-1,top=source.height,bottom=-1;
+    for(let y=0;y<source.height;y++)for(let x=0;x<w;x++)if(dark(x,y)){
+      left=Math.min(left,x);right=Math.max(right,x);top=Math.min(top,y);bottom=Math.max(bottom,y);
+    }
+    if(right<0)throw Error('No foreground. Change threshold or invert the image.');
+    const result=makePattern({width:right-left+1,height:bottom-top+1,dark:(x,y)=>dark(x+left,y+top)},{pages,h,d,margin,copies,mode});
+    const {rows,bridged,capped,simplified}=result;
+    $('spec').textContent=pages+' pages · '+rows.length+' leaves · '+h+' × '+d+' mm · '+(fold?'Corner folds':'Cut & fold');
+    c.width=Math.min(1200,Math.floor(8000*d/h));c.height=Math.round(c.width*h/(2*d));const g=c.getContext('2d');g.scale(c.width/(2*d),c.width/(2*d));
+    rows.forEach((r,i)=>{
+      const a=d-d*Math.cos(Math.PI*i/rows.length),b=d-d*Math.cos(Math.PI*(i+1)/rows.length);
+      g.fillStyle=i%2?'#165247':'#22725d';
+      for(const [start,end] of r.bands)g.fillRect(a,start,b-a,end-start);
+    });
+    $('status').textContent=[bridged?bridged+' sheets bridge interior gaps. Choose cut & fold to preserve holes.':'',capped?capped+' sheets have shortened creases near the spine. Test a sheet first.':'',simplified?simplified+' narrow features simplified below 3 mm.':''].filter(Boolean).join(' ');
+    $('how').textContent='One row per physical sheet. Measure in mm from the paper top along the outer edge. '+(fold?
+      'Mark A and B. Measure T inward from the top outer corner and D inward from the bottom outer corner. Crease A to T and B to D. Fold both corners inward.':
+      'Cut toward the spine at every endpoint. Keep the listed ranges raised. Fold all remaining tabs back 10 mm.')+' Follow the action alone for rows without marks.';
+    $('head').innerHTML='<tr><th>Leaf</th><th>Odd page</th>'+(fold?'<th>A ↓</th><th>B ↓</th><th>T ←</th><th>D ←</th>':'<th>Raised ranges (mm)</th>')+'<th>Action</th></tr>';
+    $('body').innerHTML=rows.map(r=>{
+      const marks=fold?(r.insets?[...r.bands[0],...r.insets]:['–','–','–','–']):[r.bands.map(pair=>pair.join('–')).join(' / ')||'–'];
+      return '<tr>'+[r.leaf,r.page,...marks,r.action].map(v=>'<td>'+v+'</td>').join('')+'</tr>';
+    }).join('');
+    fan(rows.length,d);$('print').disabled=false;
+  }catch(e){$('status').textContent=e.message;}
+}
+$('settings').onsubmit=e=>e.preventDefault();
+$('settings').oninput=e=>{if(e.target!==$('file'))render()};
+$('file').onchange=async e=>{
+  const f=e.target.files[0]; if(!f)return;
+  const request=++version;imageError='Reading image…';render();
+  try{
+    const img=await createImageBitmap(f);
+    if(request!==version){img.close();return}
+    const factor=Math.min(1,2000/Math.max(img.width,img.height));
+    source.width=Math.max(1,Math.round(img.width*factor));source.height=Math.max(1,Math.round(img.height*factor));
+    ctx.drawImage(img,0,0,source.width,source.height);img.close();imageError='';
+  }catch{if(request===version)imageError='Choose a readable PNG or JPEG.'}
+  render();
+};
+let wasOpen;
+window.onbeforeprint=()=>{wasOpen=$('guide').open;$('guide').open=true};
+window.onafterprint=()=>{$('guide').open=wasOpen};
+$('print').onclick=()=>window.print();
+render();
+</script></html>

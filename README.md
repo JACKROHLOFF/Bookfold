@@ -57,7 +57,3 @@ To make a pattern:
 ```sh
 node pattern.test.js
 ```
-
----
-
-No license has been chosen yet.

@@ -2,7 +2,7 @@
 
 A web page that turns a picture into a folding pattern, so you can make a sculpture from the pages of an old book.
 
-<!-- Screenshot: index.html open with the sample heart, showing the settings, the front view and the first rows of the pattern. Save it as docs/heart.png and replace this comment with ![Bookfold with the sample heart pattern](docs/heart.png) -->
+![Bookfold with the sample heart pattern](docs/heart.png)
 
 ## What it does
 
